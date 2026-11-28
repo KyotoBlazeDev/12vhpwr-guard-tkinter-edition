@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -53,6 +54,10 @@ def parse_xml(text):
 
 def find_smi():
     # Fixed driver locations; do not execute an untrusted local PATH shadow.
+    if sys.platform.startswith('linux'):
+        candidates = (Path('/usr/bin/nvidia-smi'), Path('/bin/nvidia-smi'),
+                      Path('/run/current-system/sw/bin/nvidia-smi'))
+        return next((str(path) for path in candidates if path.is_file()), None)
     candidates = [Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'nvidia-smi.exe',
                   Path(os.environ.get('ProgramW6432', r'C:\Program Files')) /
                   'NVIDIA Corporation' / 'NVSMI' / 'nvidia-smi.exe']
@@ -128,11 +133,13 @@ def sample_devices():
     if executable:
         try:
             result = subprocess.run([executable, '-q', '-x'], capture_output=True, text=True,
-                                    timeout=4, creationflags=0x08000000)
+                                    timeout=4, creationflags=0x08000000 if os.name == "nt" else 0)
             if not result.returncode:
                 return parse_xml(result.stdout)
         except (OSError, subprocess.TimeoutExpired, ET.ParseError):
             pass
+    if sys.platform.startswith('linux'):
+        raise RuntimeError('NVIDIA-SMI telemetry is unavailable')
     return sample_nvml()
 
 

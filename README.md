@@ -1,5 +1,5 @@
 # 12VHPWR Guard: Tkinter Edition
-This software with a GUI and overlay lets you monitor and shut down if GPU pins are overheating. No safety was changed; this is made for a new repository. A short name was introduced as _12VHPWR: GTE_
+**12VHPWR: GTE** is a desktop monitor for supported GPU power-connector sensors. On Windows, the guard can respond to sustained per-pin overcurrent. On Linux, the dashboard provides read-only monitoring.
 
 ## Implemented feature set
 
@@ -20,7 +20,23 @@ This software with a GUI and overlay lets you monitor and shut down if GPU pins 
 
 The application feature set is implemented. Hardware support remains bounded by the available backends; this does not add per-pin sensors to other cards or validate physical protection. The source is based on the local v1.3.1 copy, not a synchronization with later upstream versions.
 
-## Run and install
+## Linux read-only monitoring
+
+Use Python 3.10+ with Tkinter and a graphical session. On Debian and Ubuntu, Tkinter is packaged as `python3-tk`. The Linux dashboard uses the standard library and does not require the Windows packages in `requirements.txt`.
+
+```sh
+python3 guard_tk.py --preview
+python3 guard_tk.py
+python3 guard_tk.py --ui tk
+```
+
+For live connector data, install the community [astral-hwmon driver](https://github.com/ksokolowski/astral-hwmon) using its instructions for your kernel and distribution. The driver requires NVIDIA's kernel driver. Confirm that `sensors` shows an `astral12vhpwr` device with six pin currents and six voltages before launching the dashboard as your normal user. The dashboard reads [Linux hwmon sysfs attributes](https://docs.kernel.org/hwmon/sysfs-interface.html). If the sensor disappears or a read fails, the dashboard clears the pin values. If multiple sensors are available, select the one to display. Optional [NVIDIA-SMI](https://docs.nvidia.com/deploy/nvidia-smi/) board power and GPU temperature are shown separately.
+
+The upstream sensor driver documents Linux hardware results for the [Astral RTX 5090 OC](https://github.com/ksokolowski/astral-hwmon/blob/main/docs/STATUS.md) and [Astral RTX 5090 LC](https://github.com/ksokolowski/astral-hwmon/issues/3). Other listed variants, including the Astral RTX 5080 OC, have less verification. These are upstream hardware results. The Tkinter dashboard itself has not been verified on a live Astral sensor.
+
+Linux mode does not limit GPU clocks or power, issue a shutdown, install a watchdog, or use the Windows overlay and tray. The feature table above and the remaining installation and protection instructions describe Windows.
+
+## Run and install on Windows
 
 The project-local `venv` has been prepared with the declared dependencies. `Launch.bat` prefers that environment, then the bundled runtime, then Python on PATH. **Normal launch starts real monitoring**, including the inherited GPU-limiting and emergency-shutdown responses. Use `Launch.bat --preview` to inspect the UI with all monitoring workers and tray startup disabled. Protection-setting changes are disabled in preview.
 

@@ -10,6 +10,12 @@ import queue
 import os
 import sys
 import copy
+
+if __name__ == "__main__" and sys.platform.startswith("linux"):
+    from linux_monitor import main as linux_main
+
+    sys.exit(linux_main())
+
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
