@@ -4,11 +4,8 @@ from pathlib import Path
 import re
 import threading
 import time
-import tkinter as tk
-from tkinter import ttk
 
 from gpu_telemetry import GpuMonitor, fresh_devices
-from ui_widgets import Widgets
 
 HWMON = Path("/sys/class/hwmon")
 PIN_LABEL = re.compile(r"12VHPWR Pin([1-6]) (Current|Voltage)")
@@ -49,12 +46,88 @@ def read_sensors(root=HWMON):
     return devices
 
 
-class LinuxDashboard:
-    def __init__(self, root, preview, classic, compact=False):
-        self.root = root
+class LinuxMonitor:
+    """Own the same read-only workers for either desktop toolkit."""
+
+    def __init__(self, preview):
+        self.preview = preview
         self.stop = threading.Event()
         self.snapshot = (None, [], None)
         self.gpu = GpuMonitor()
+
+    def start(self):
+        if not self.preview:
+            threading.Thread(target=self.poll_sensors, daemon=True).start()
+            threading.Thread(target=self.gpu.run, args=(self.stop, self.stop.is_set), daemon=True).start()
+
+    def sensor_snapshot(self):
+        stamp, devices, error = self.snapshot
+        return stamp, {f"{path.parent.name}/{path.name}": (pins, failure)
+                       for path, pins, failure in devices}, error
+
+    def poll_sensors(self):
+        while not self.stop.is_set():
+            try:
+                devices = read_sensors()
+                self.snapshot = (time.monotonic(), devices, None)
+            except (OSError, ValueError) as error:
+                self.snapshot = (None, [], str(error))
+            self.stop.wait(1)
+
+
+def pin_display(device, stamp, error, preview, compact, now):
+    pins, failure = device
+    live = False
+    warning = False
+    if preview:
+        headline, status = "Preview", "Sensor reads disabled"
+    elif error or failure:
+        headline, status = "Sensor read failed", error or failure
+        warning = True
+    elif stamp is None:
+        headline, status = "Waiting for sensor", "Looking for astral-hwmon"
+    elif now - stamp > 3:
+        headline, status = "Sensor feed lost", "Sensor polling has stopped updating"
+        warning = True
+    elif pins:
+        peak = max(range(len(pins)), key=lambda index: pins[index][0])
+        headline = f"Pin {peak + 1} · {pins[peak][0]:.2f} A"
+        status = f"Highest current · LIVE · astral-hwmon · {now - stamp:.1f}s ago"
+        live = True
+    else:
+        headline, status = "Sensor unavailable", "No astral-hwmon sensor found"
+        warning = True
+    readings = []
+    for index in range(PIN_COUNT):
+        current, voltage = pins[index] if live else (None, None)
+        reading = f"{current:.2f} A" if live else "— A"
+        if not compact:
+            reading += f"\n{voltage:.2f} V" if live else "\n— V"
+        readings.append(reading)
+    return headline, status, warning, readings
+
+
+def board_display(snapshot, preview, now):
+    boards = []
+    for device in fresh_devices(snapshot, active=not preview, now=now):
+        metrics = device["metrics"]
+        fields = [f"{metrics[key]:g} {unit}" for key, unit in
+                  (("power", "W board power"), ("temperature", "°C GPU temperature"))
+                  if metrics.get(key) is not None]
+        boards.append(f'{device["name"]} [{device["bus"]}] · ' + (" · ".join(fields) or "Unavailable"))
+    return "\n".join(boards) or (
+        "GPU board telemetry disabled in preview." if preview else "GPU board telemetry unavailable.")
+
+
+class LinuxDashboard:
+    def __init__(self, root, preview, classic, compact=False):
+        self.root = root
+        import tkinter as tk
+        from tkinter import ttk
+        from ui_widgets import Widgets
+
+        self.monitor = LinuxMonitor(preview)
+        self.combobox_type = ttk.Combobox
         self.preview = preview
         self.devices = {}
         self.selection = tk.StringVar(root)
@@ -91,9 +164,7 @@ class LinuxDashboard:
         self.board = self.ui.Label(panel, text="", wraplength=520)
         self.update_layout()
 
-        if not preview:
-            threading.Thread(target=self.poll_sensors, daemon=True).start()
-            threading.Thread(target=self.gpu.run, args=(self.stop, self.stop.is_set), daemon=True).start()
+        self.monitor.start()
         self.refresh()
         root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -103,22 +174,11 @@ class LinuxDashboard:
         else:
             self.board.pack(anchor="w")
 
-    def poll_sensors(self):
-        while not self.stop.is_set():
-            try:
-                devices = read_sensors()
-                self.snapshot = (time.monotonic(), devices, None)
-            except (OSError, ValueError) as error:
-                self.snapshot = (None, [], str(error))
-            self.stop.wait(1)
-
     def refresh(self):
         now = time.monotonic()
-        stamp, devices, error = self.snapshot
-        names = {str(path.parent.name + "/" + path.name): (pins, failure)
-                 for path, pins, failure in devices}
+        stamp, names, error = self.monitor.sensor_snapshot()
         if names.keys() != self.devices.keys():
-            if isinstance(self.selector, ttk.Combobox):
+            if isinstance(self.selector, self.combobox_type):
                 self.selector.configure(values=list(names))
             else:
                 menu = self.selector["menu"]
@@ -129,51 +189,18 @@ class LinuxDashboard:
                 self.selection.set(next(iter(names), ""))
         self.devices = names
 
-        pins, failure = names.get(self.selection.get(), ((), None))
-        live = False
-        warning = False
-        if self.preview:
-            headline, status = "Preview", "Sensor reads disabled"
-        elif error or failure:
-            headline, status = "Sensor read failed", error or failure
-            warning = True
-        elif stamp is None:
-            headline, status = "Waiting for sensor", "Looking for astral-hwmon"
-        elif now - stamp > 3:
-            headline, status = "Sensor feed lost", "Sensor polling has stopped updating"
-            warning = True
-        elif pins:
-            peak = max(range(len(pins)), key=lambda index: pins[index][0])
-            headline = f"Pin {peak + 1} · {pins[peak][0]:.2f} A"
-            status = f"Highest current · LIVE · astral-hwmon · {now - stamp:.1f}s ago"
-            live = True
-        else:
-            headline, status = "Sensor unavailable", "No astral-hwmon sensor found"
-            warning = True
+        headline, status, warning, readings = pin_display(
+            names.get(self.selection.get(), ((), None)), stamp, error,
+            self.preview, self.compact.get(), now)
         self.headline.configure(text=headline)
         self.status.configure(text=status, foreground="#b45309" if warning else self.normal_foreground)
-        compact = self.compact.get()
-        for index, label in enumerate(self.pin_labels):
-            current, voltage = pins[index] if live else (None, None)
-            reading = f"{current:.2f} A" if live else "— A"
-            if not compact:
-                reading += f"\n{voltage:.2f} V" if live else "\n— V"
+        for label, reading in zip(self.pin_labels, readings):
             label.configure(text=reading)
-
-        boards = []
-        gpu_snapshot = self.gpu.snapshot()
-        for device in fresh_devices(gpu_snapshot, active=not self.preview, now=now):
-            metrics = device["metrics"]
-            fields = [f"{metrics[key]:g} {unit}" for key, unit in
-                      (("power", "W board power"), ("temperature", "°C GPU temperature"))
-                      if metrics.get(key) is not None]
-            boards.append(f'{device["name"]} [{device["bus"]}] · ' + (" · ".join(fields) or "Unavailable"))
-        self.board.configure(text="\n".join(boards) or (
-            "GPU board telemetry disabled in preview." if self.preview else "GPU board telemetry unavailable."))
+        self.board.configure(text=board_display(self.monitor.gpu.snapshot(), self.preview, now))
         self.refresh_id = self.root.after(250, self.refresh)
 
     def close(self):
-        self.stop.set()
+        self.monitor.stop.set()
         self.root.after_cancel(self.refresh_id)
         self.root.destroy()
 
@@ -181,9 +208,25 @@ class LinuxDashboard:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", action="store_true", help="Open the dashboard without reading sensors")
-    parser.add_argument("--ui", choices=("ttk", "tk"), default="ttk", help="Choose the dashboard widget style")
+    parser.add_argument("--ui", choices=("ttk", "tk", "gtk"), default="ttk", help="Choose the dashboard widget style")
     parser.add_argument("--compact", action="store_true", help="Start with only connector currents visible")
     args = parser.parse_args()
+    if args.ui == "gtk":
+        from gtk_monitor import run
+
+        try:
+            run(args.preview, args.compact)
+        except (ImportError, ValueError) as error:
+            parser.exit(1, f"GTK 3 unavailable: {error}\n"
+                        "On Debian, install python3-gi and gir1.2-gtk-3.0, then use /usr/bin/python3.\n")
+        except RuntimeError as error:
+            parser.exit(1, f"{error}\n")
+        return
+
+    try:
+        import tkinter as tk
+    except ImportError as error:
+        parser.exit(1, f"Tkinter unavailable: {error}\n")
     try:
         root = tk.Tk()
     except tk.TclError as error:

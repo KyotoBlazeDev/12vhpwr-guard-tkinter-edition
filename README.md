@@ -22,7 +22,7 @@ The application feature set is implemented. Hardware support remains bounded by 
 
 ## Linux read-only monitoring
 
-Use Python 3.10+ with Tkinter and a graphical session. On Debian and Ubuntu, Tkinter is packaged as `python3-tk`. The Linux dashboard uses the standard library and does not require the Windows packages in `requirements.txt`.
+Use Python 3.10+ and a graphical session. For Tk or Ttk on Debian and Ubuntu, install `python3-tk`. The Linux dashboard uses the standard library and does not require the Windows packages in `requirements.txt`.
 
 ```sh
 python3 guard_tk.py --preview
@@ -34,6 +34,31 @@ python3 guard_tk.py --compact
 Toggle **Compact** to show the highest-current pin and all six currents. The full view also shows pin voltages and any available board telemetry. Both views clear pin values when the sensor feed stops.
 
 For live connector data, install the community [astral-hwmon driver](https://github.com/ksokolowski/astral-hwmon) using its instructions for your kernel and distribution. The driver requires NVIDIA's kernel driver. Confirm that `sensors` shows an `astral12vhpwr` device with six pin currents and six voltages before launching the dashboard as your normal user. The dashboard reads [Linux hwmon sysfs attributes](https://docs.kernel.org/hwmon/sysfs-interface.html). If the sensor disappears or a read fails, the dashboard clears the pin values. If multiple sensors are available, select the one to display. Optional [NVIDIA-SMI](https://docs.nvidia.com/deploy/nvidia-smi/) board power and GPU temperature are shown separately.
+
+### Optional GTK 3 frontend
+
+Install the GTK 3 runtime and PyGObject bindings for your distribution. For Trixie-based CIP-Core Xfce images, use the Debian command if Debian package repositories are enabled.
+
+| Distribution | Install command | Package references |
+| --- | --- | --- |
+| Debian 13 (Trixie) | `sudo apt install python3-gi gir1.2-gtk-3.0` | [PyGObject](https://packages.debian.org/trixie/python3-gi), [GTK 3 bindings](https://packages.debian.org/trixie/gir1.2-gtk-3.0) |
+| Ubuntu 24.04 LTS | `sudo apt install python3-gi gir1.2-gtk-3.0` | [PyGObject](https://packages.ubuntu.com/noble/python3-gi), [GTK 3 bindings](https://packages.ubuntu.com/noble/gir1.2-gtk-3.0) |
+| Fedora | `sudo dnf install python3-gobject gtk3` | [PyGObject](https://packages.fedoraproject.org/pkgs/pygobject3/python3-gobject/), [GTK 3](https://packages.fedoraproject.org/pkgs/gtk3/gtk3/) |
+| Arch Linux | `sudo pacman -S --needed python-gobject gtk3` | [PyGObject](https://archlinux.org/packages/extra/x86_64/python-gobject/), [GTK 3](https://archlinux.org/packages/extra/x86_64/gtk3/) |
+
+Run these commands from the repository in a graphical session. Use the distro's system Python so it can see the installed bindings.
+
+```sh
+/usr/bin/python3 guard_tk.py --ui gtk --preview
+/usr/bin/python3 guard_tk.py --ui gtk
+/usr/bin/python3 guard_tk.py --ui gtk --compact
+```
+
+The GTK frontend was tested on Debian 13. The other commands are based on distribution package documentation. Preview is a quick way to check that GTK 3 loads on your desktop without starting the sensor workers.
+
+GTK uses the desktop's native GTK 3 theme, including the theme selected in Xfce Appearance. GTK mode uses the same read-only sensor and board telemetry workers as the Tk interfaces. GTK preview starts neither worker. The default Ttk UI and `--ui tk` continue to use Tkinter. GTK requires neither `python3-tk` nor the Windows packages in `requirements.txt`.
+
+Run the Linux frontend tests with `/usr/bin/python3 -m unittest discover -s tests -p test_linux_frontends.py -v`. The GTK widget test requires PyGObject and a graphical display and skips when either is unavailable.
 
 The upstream sensor driver documents Linux hardware results for the [Astral RTX 5090 OC](https://github.com/ksokolowski/astral-hwmon/blob/main/docs/STATUS.md) and [Astral RTX 5090 LC](https://github.com/ksokolowski/astral-hwmon/issues/3). Other listed variants, including the Astral RTX 5080 OC, have less verification. These are upstream hardware results. The Tkinter dashboard itself has not been verified on a live Astral sensor.
 
