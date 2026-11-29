@@ -1,6 +1,14 @@
 # 12VHPWR Guard: Tkinter Edition
 **12VHPWR: GTE** is a desktop monitor for supported GPU power-connector sensors. On Windows, the guard can respond to sustained per-pin overcurrent. On Linux, the dashboard provides read-only monitoring.
 
+## Relationship to upstream
+
+12VHPWR: GTE is an independent desktop adaptation of the [original 12VHPWR Guard](https://github.com/humza-khalid/12vhpwr-guard), with credit to the [community GUI overlay](https://github.com/Lunosama/12vhpwr-guard-with-GUI). Its Windows protection engine is based on upstream v1.3.1. The original project has since released v1.4. See the [v1.4 merge](https://github.com/humza-khalid/12vhpwr-guard/pull/10) and the [retained upstream README](UPSTREAM_README.md).
+
+The Linux Tk, Ttk, and optional GTK 3 dashboards share a read-only monitoring backend. The original project also documents a read-only Linux sensor probe. This edition reads the community `astral-hwmon` driver's output for its live pin display. See the [upstream Linux probe](https://github.com/humza-khalid/12vhpwr-guard#reading-the-card-on-linux-toolsastral_poc_linuxpy) and [astral-hwmon](https://github.com/ksokolowski/astral-hwmon).
+
+The GTK 3 frontend and its tests can be shared with upstream under this repository's [MIT license](LICENSE). Keep the original copyright notices and contributor attribution when redistributing the code.
+
 ## Implemented feature set
 
 | Feature | Tkinter Edition |
@@ -18,7 +26,7 @@
 | Attribution | About credits, independent-project notice, retained MIT license and Tcl Powered logo |
 | Development tools | Original diagnostic launcher, read-only Astral probe, explicit mitigation tests and HWiNFO emulator under tools/ |
 
-The application feature set is implemented. Hardware support remains bounded by the available backends; this does not add per-pin sensors to other cards or validate physical protection. The source is based on the local v1.3.1 copy, not a synchronization with later upstream versions.
+Hardware support depends on the available sensor backends. See the compatibility and validation notes below.
 
 ## Linux read-only monitoring
 
