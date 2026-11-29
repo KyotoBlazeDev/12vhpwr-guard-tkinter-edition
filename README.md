@@ -28,7 +28,10 @@ Use Python 3.10+ with Tkinter and a graphical session. On Debian and Ubuntu, Tki
 python3 guard_tk.py --preview
 python3 guard_tk.py
 python3 guard_tk.py --ui tk
+python3 guard_tk.py --compact
 ```
+
+Toggle **Compact** to show the highest-current pin and all six currents. The full view also shows pin voltages and any available board telemetry. Both views clear pin values when the sensor feed stops.
 
 For live connector data, install the community [astral-hwmon driver](https://github.com/ksokolowski/astral-hwmon) using its instructions for your kernel and distribution. The driver requires NVIDIA's kernel driver. Confirm that `sensors` shows an `astral12vhpwr` device with six pin currents and six voltages before launching the dashboard as your normal user. The dashboard reads [Linux hwmon sysfs attributes](https://docs.kernel.org/hwmon/sysfs-interface.html). If the sensor disappears or a read fails, the dashboard clears the pin values. If multiple sensors are available, select the one to display. Optional [NVIDIA-SMI](https://docs.nvidia.com/deploy/nvidia-smi/) board power and GPU temperature are shown separately.
 

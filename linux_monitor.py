@@ -50,7 +50,7 @@ def read_sensors(root=HWMON):
 
 
 class LinuxDashboard:
-    def __init__(self, root, preview, classic):
+    def __init__(self, root, preview, classic, compact=False):
         self.root = root
         self.stop = threading.Event()
         self.snapshot = (None, [], None)
@@ -58,13 +58,21 @@ class LinuxDashboard:
         self.preview = preview
         self.devices = {}
         self.selection = tk.StringVar(root)
+        self.compact = tk.BooleanVar(root, value=compact)
         self.ui = Widgets(classic=classic)
 
         root.title("12VHPWR Guard | Linux monitor")
         panel = self.ui.Frame(root, padding=16)
         panel.pack(fill="both", expand=True)
-        self.ui.Label(panel, text="Read-only monitoring · Protection unavailable").pack(anchor="w")
+        header = self.ui.Frame(panel)
+        header.pack(fill="x")
+        self.ui.Label(header, text="Read-only monitoring · Protection unavailable").pack(side="left")
+        self.ui.Checkbutton(header, text="Compact", variable=self.compact,
+                            command=self.update_layout).pack(side="right", padx=(12, 0))
+        self.headline = self.ui.Label(panel, font=("TkDefaultFont", 20, "bold"))
+        self.headline.pack(anchor="w", pady=(12, 0))
         self.status = self.ui.Label(panel, text="Waiting for sensor readings…", wraplength=520)
+        self.normal_foreground = self.status.cget("foreground")
         self.status.pack(anchor="w", pady=(8, 4))
         if classic:
             self.selector = tk.OptionMenu(panel, self.selection, "")
@@ -81,7 +89,7 @@ class LinuxDashboard:
             label.pack()
             self.pin_labels.append(label)
         self.board = self.ui.Label(panel, text="", wraplength=520)
-        self.board.pack(anchor="w")
+        self.update_layout()
 
         if not preview:
             threading.Thread(target=self.poll_sensors, daemon=True).start()
@@ -89,10 +97,17 @@ class LinuxDashboard:
         self.refresh()
         root.protocol("WM_DELETE_WINDOW", self.close)
 
+    def update_layout(self):
+        if self.compact.get():
+            self.board.pack_forget()
+        else:
+            self.board.pack(anchor="w")
+
     def poll_sensors(self):
         while not self.stop.is_set():
             try:
-                self.snapshot = (time.monotonic(), read_sensors(), None)
+                devices = read_sensors()
+                self.snapshot = (time.monotonic(), devices, None)
             except (OSError, ValueError) as error:
                 self.snapshot = (None, [], str(error))
             self.stop.wait(1)
@@ -115,25 +130,35 @@ class LinuxDashboard:
         self.devices = names
 
         pins, failure = names.get(self.selection.get(), ((), None))
+        live = False
+        warning = False
         if self.preview:
-            status = "PREVIEW · Sensor reads disabled"
+            headline, status = "Preview", "Sensor reads disabled"
         elif error or failure:
-            status = f"ERROR · {error or failure}"
+            headline, status = "Sensor read failed", error or failure
+            warning = True
         elif stamp is None:
-            status = "WAITING · Looking for astral-hwmon"
+            headline, status = "Waiting for sensor", "Looking for astral-hwmon"
         elif now - stamp > 3:
-            status = "STALE · Sensor polling has stopped updating"
+            headline, status = "Sensor feed lost", "Sensor polling has stopped updating"
+            warning = True
         elif pins:
-            status = f"LIVE · astral-hwmon · {now - stamp:.1f}s ago"
+            peak = max(range(len(pins)), key=lambda index: pins[index][0])
+            headline = f"Pin {peak + 1} · {pins[peak][0]:.2f} A"
+            status = f"Highest current · LIVE · astral-hwmon · {now - stamp:.1f}s ago"
+            live = True
         else:
-            status = "UNAVAILABLE · No astral-hwmon sensor found"
-        self.status.configure(text=status)
+            headline, status = "Sensor unavailable", "No astral-hwmon sensor found"
+            warning = True
+        self.headline.configure(text=headline)
+        self.status.configure(text=status, foreground="#b45309" if warning else self.normal_foreground)
+        compact = self.compact.get()
         for index, label in enumerate(self.pin_labels):
-            text = "— A\n— V"
-            if status.startswith("LIVE"):
-                current, voltage = pins[index]
-                text = f"{current:.2f} A\n{voltage:.2f} V"
-            label.configure(text=text)
+            current, voltage = pins[index] if live else (None, None)
+            reading = f"{current:.2f} A" if live else "— A"
+            if not compact:
+                reading += f"\n{voltage:.2f} V" if live else "\n— V"
+            label.configure(text=reading)
 
         boards = []
         gpu_snapshot = self.gpu.snapshot()
@@ -157,12 +182,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", action="store_true", help="Open the dashboard without reading sensors")
     parser.add_argument("--ui", choices=("ttk", "tk"), default="ttk", help="Choose the dashboard widget style")
+    parser.add_argument("--compact", action="store_true", help="Start with only connector currents visible")
     args = parser.parse_args()
     try:
         root = tk.Tk()
     except tk.TclError as error:
         parser.exit(1, f"Cannot open Tk display: {error}\n")
-    LinuxDashboard(root, preview=args.preview, classic=args.ui == "tk")
+    LinuxDashboard(root, preview=args.preview, classic=args.ui == "tk", compact=args.compact)
     root.mainloop()
 
 
