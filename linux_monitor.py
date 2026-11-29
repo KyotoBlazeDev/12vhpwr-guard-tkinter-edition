@@ -89,6 +89,9 @@ def pin_display(device, stamp, error, preview, compact, now):
     elif now - stamp > 3:
         headline, status = "Sensor feed lost", "Sensor polling has stopped updating"
         warning = True
+    elif pins and len(pins) != PIN_COUNT:
+        headline, status = "Sensor read failed", "Incomplete pin data"
+        warning = True
     elif pins:
         peak = max(range(len(pins)), key=lambda index: pins[index][0])
         headline = f"Pin {peak + 1} · {pins[peak][0]:.2f} A"

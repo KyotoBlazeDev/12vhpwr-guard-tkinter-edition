@@ -51,6 +51,12 @@ class LinuxMonitoringTests(unittest.TestCase):
         self.assertTrue(warning)
         self.assertEqual(stale, ["— A\n— V"] * 6)
 
+    def test_partial_sample_is_never_shown_as_live(self):
+        headline, _, warning, readings = pin_display((PINS[:5], None), 10, None, False, True, 10)
+        self.assertEqual(headline, "Sensor read failed")
+        self.assertTrue(warning)
+        self.assertEqual(readings, ["— A"] * 6)
+
     def test_help_with_gtk_and_tk_imports_blocked(self):
         launcher = Path(__file__).resolve().parents[1] / "guard_tk.py"
         script = """
@@ -115,6 +121,7 @@ class GtkDashboardTests(unittest.TestCase):
             dashboard = GtkDashboard(self.gtk, self.glib, preview=True, compact=True)
         self.addCleanup(dashboard.window.destroy)
         worker.assert_not_called()
+        self.assertIsNone(dashboard.timer)
         self.assertEqual(dashboard.headline.get_text(), "Preview")
         self.assertFalse(dashboard.board.get_visible())
 
@@ -132,3 +139,21 @@ class GtkDashboardTests(unittest.TestCase):
         dashboard.refresh()
         self.assertEqual(dashboard.headline.get_text(), "Sensor read failed")
         self.assertTrue(all(label.get_text() == "— A\n— V" for label in dashboard.pin_labels))
+
+    def test_switching_connectors_refreshes_immediately(self):
+        from gtk_monitor import GtkDashboard
+
+        dashboard = GtkDashboard(self.gtk, self.glib, preview=True)
+        self.addCleanup(dashboard.window.destroy)
+        dashboard.monitor.preview = False
+        other = Path("/sys/i2c-8/8-002b")
+        dashboard.monitor.snapshot = (time.monotonic(), [
+            (DEVICE, PINS, None),
+            (other, (), "Device read failed"),
+        ], None)
+        dashboard.refresh()
+        dashboard.selector.set_active_id("i2c-8/8-002b")
+        self.assertEqual(dashboard.headline.get_text(), "Sensor read failed")
+        self.assertEqual(dashboard.pin_labels[3].get_text(), "— A\n— V")
+        dashboard.selector.set_active_id("i2c-4/4-002b")
+        self.assertEqual(dashboard.headline.get_text(), "Pin 4 · 8.56 A")

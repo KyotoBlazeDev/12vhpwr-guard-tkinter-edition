@@ -9,6 +9,17 @@ The Linux Tk, Ttk, and optional GTK 3 dashboards share a read-only monitoring ba
 
 The GTK 3 frontend and its tests can be shared with upstream under this repository's [MIT license](LICENSE). Keep the original copyright notices and contributor attribution when redistributing the code.
 
+### Git workflow
+
+Use `upstream` to fetch the original Guard and `origin` for Tkinter Edition development. In a clone of the Tkinter Edition, add the upstream remote once:
+
+```sh
+git remote add upstream https://github.com/humza-khalid/12vhpwr-guard.git
+git fetch upstream
+```
+
+Create development branches from the downstream `main` and send Tkinter Edition pull requests to [KyotoBlazeDev/12vhpwr-guard-tkinter-edition](https://github.com/KyotoBlazeDev/12vhpwr-guard-tkinter-edition). Fetching upstream makes its history available for review. Incorporate upstream changes separately when they apply to this edition.
+
 ## Implemented feature set
 
 | Feature | Tkinter Edition |
@@ -64,7 +75,7 @@ Run these commands from the repository in a graphical session. Use the distro's 
 
 The GTK frontend was tested on Debian 13. The other commands are based on distribution package documentation. Preview is a quick way to check that GTK 3 loads on your desktop without starting the sensor workers.
 
-GTK uses the desktop's native GTK 3 theme, including the theme selected in Xfce Appearance. GTK mode uses the same read-only sensor and board telemetry workers as the Tk interfaces. GTK preview starts neither worker. The default Ttk UI and `--ui tk` continue to use Tkinter. GTK requires neither `python3-tk` nor the Windows packages in `requirements.txt`.
+GTK uses the desktop's native GTK 3 theme, including the theme selected in Xfce Appearance. GTK mode uses the same read-only sensor and board telemetry workers as the Tk interfaces. GTK 3 is the supported GTK version. Preview does not start the sensor or GPU telemetry workers. If more than one connector sensor is available, selecting a different one updates the readings immediately. The default Ttk UI and `--ui tk` continue to use Tkinter. GTK requires neither `python3-tk` nor the Windows packages in `requirements.txt`.
 
 Run the Linux frontend tests with `/usr/bin/python3 -m unittest discover -s tests -p test_linux_frontends.py -v`. The GTK widget test requires PyGObject and a graphical display and skips when either is unavailable.
 
