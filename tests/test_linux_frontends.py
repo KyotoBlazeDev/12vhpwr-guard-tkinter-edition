@@ -57,6 +57,7 @@ class LinuxMonitoringTests(unittest.TestCase):
         self.assertTrue(warning)
         self.assertEqual(readings, ["— A"] * 6)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux launcher behavior")
     def test_help_with_gtk_and_tk_imports_blocked(self):
         launcher = Path(__file__).resolve().parents[1] / "guard_tk.py"
         script = """

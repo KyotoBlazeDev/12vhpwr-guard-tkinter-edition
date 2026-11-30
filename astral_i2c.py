@@ -84,6 +84,8 @@ ASTRAL_SUBSYSTEM_IDS = {
     0x8A3C1043: "ROG Astral RTX 5090 BTF OC",
     # Id from the owner's nvidia-smi in issue #6 + OpenRGB registry (RTX_5080_16G_GAMING).
     0x89DF1043: "ROG Astral RTX 5080 (non-OC)",
+    # Upstream issue #9 owner report. Field verification is pending.
+    0x89FF1043: "ROG Astral RTX 5090 (89FF revision)",
 }
 
 # Labels must match the HWiNFO backend exactly so downstream code is source-agnostic.

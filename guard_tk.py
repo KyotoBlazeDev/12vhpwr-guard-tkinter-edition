@@ -57,7 +57,7 @@ WARNING_DETAILS = (
     "inspection; it does not start the engine.\n\n"
     "Provided AS IS without warranty. Testing is limited across hardware configurations. "
     "Read the upstream disclaimer and retained MIT license below.\n\n"
-    "Source: " + UPSTREAM_URL + "\nChecked 2026-10-18; adaptation retains the local 1.3.1 engine."
+    "Source: " + UPSTREAM_URL + "\nEngine version: " + guard.APP_VERSION + "."
 )
 
 
@@ -67,6 +67,8 @@ def acquisition_state(state, fresh):
     complete = all(label in pins and pins[label][1] == "A"
                    and math.isfinite(pins[label][0]) and 0 <= pins[label][0] <= 30
                    for label in guard.PIN_LABELS)
+    if fresh and state.get("sensor_path_fault"):
+        return "SENSOR PATH FAULT", "Per-pin current cannot establish protection"
     if fresh and complete:
         return "LIVE", "Valid, fresh sensor readings"
     if state.get("hardware_supported") is False:
@@ -333,6 +335,11 @@ class GuardWindow:
     def start(self):
         if not self.preview:
             logger = guard.setup_logger()
+            guard.LOGGER = logger
+            last_exit = os.environ.get(guard.SUPERVISOR_LAST_EXIT_ENV)
+            if last_exit:
+                logger.warning("Restarted by the supervisor after exit code %s", last_exit)
+            guard.watch_supervisor(lambda: guard._stop_because_supervisor_gone(self.stop_event, logger))
             self.worker = threading.Thread(target=self.monitor, args=(logger,), daemon=False)
             self.worker.start()
             self.rail_worker = threading.Thread(target=self.rail_monitor.run,
@@ -579,15 +586,18 @@ class GuardWindow:
         for row, (key, value) in enumerate(values.items()):
             self.ui.Label(frame, text=key.replace('_', ' ').capitalize()).grid(row=row, column=0, sticky='w', padx=6, pady=3)
             variables[key] = tk.StringVar(window, value=str(value))
-            if key in ('response_mode', 'sensor_backend'):
-                choices = guard.VALID_RESPONSE_MODES if key == 'response_mode' else guard.VALID_SENSOR_BACKENDS
+            if key in ('response_mode', 'sensor_backend', 'advisories_enabled'):
+                choices = {'response_mode': guard.VALID_RESPONSE_MODES,
+                           'sensor_backend': guard.VALID_SENSOR_BACKENDS,
+                           'advisories_enabled': ('True', 'False')}[key]
                 control = self.ui.Combobox(frame, textvariable=variables[key], values=choices, state='readonly')
             else:
                 control = self.ui.Entry(frame, textvariable=variables[key], width=24)
             control.grid(row=row, column=1, padx=6, pady=3)
         row = len(values)
         self.ui.Label(frame, text='Threshold, sustained time and response apply live.\n'
-            'Backend and advanced tier settings apply at next launch.\n'
+            'Backend, tier, advisory timings and sensor-loss restart apply at next launch.\n'
+            'Set sensor-loss restart to 0 to disable automatic recovery.\n'
             'Higher current thresholds / longer trigger times reduce protection.', justify='left').grid(
                 row=row, column=0, columnspan=2, pady=12)
         def save():
@@ -611,13 +621,14 @@ class GuardWindow:
 
     def reset_defaults(self):
         if self.preview or not messagebox.askyesno('Reset protection settings?',
-            'Restore all upstream protection defaults? Backend and advanced tiers take effect at next launch.', parent=self.root):
+            'Restore all upstream protection defaults? Advanced settings take effect at next launch.', parent=self.root):
             return
         try:
             settings_service.apply(dict(threshold_amps=guard.DEFAULT_THRESHOLD_AMPS,
                 sustained_seconds_required=guard.DEFAULT_SUSTAINED_SECONDS_REQUIRED,
                 sensor_backend=guard.DEFAULT_SENSOR_BACKEND, response_mode=guard.DEFAULT_RESPONSE_MODE,
-                **guard.DEFAULT_TIER_VALUES))
+                sensor_loss_restart_seconds=guard.DEFAULT_SENSOR_LOSS_RESTART_SECONDS,
+                **guard.DEFAULT_TIER_VALUES, **guard.DEFAULT_ADVISORY_VALUES))
             self.mode.set(guard.get_response_mode())
         except (ValueError, OSError) as error:
             messagebox.showerror('Reset failed', str(error), parent=self.root)
@@ -751,8 +762,8 @@ class GuardWindow:
         self.drain_commands()
         if self.closing:
             return
-        if self.monitor_failed.is_set() and not self.closing:
-            self.exit_code = 1
+        if self.monitor_failed.is_set() or (not self.preview and self.stop_event.is_set()):
+            self.exit_code = guard.pending_exit_code() or int(self.monitor_failed.is_set())
             self.closing = True
             self.stop_event.set()
             self.finish_close()
@@ -777,14 +788,15 @@ class GuardWindow:
         if not self.preview and not paused:
             gpu = getattr(self, 'selected_gpu', None)
             gpu_live = gpu and any(value is not None for value in gpu.get('metrics', {}).values())
-            status = acquisition if acquisition == "LIVE" or not (rail_live or gpu_live) else "TELEMETRY — per-pin protection unavailable"
+            status = acquisition if acquisition in ("LIVE", "SENSOR PATH FAULT") or not (rail_live or gpu_live) else "TELEMETRY — per-pin protection unavailable"
             if state['status'] in (guard.Status.OVER, guard.Status.MITIGATED, guard.Status.SHUTDOWN):
                 status += f" | {state['status']}"
         self.status.configure(text=status)
         self.tray.update(f"12VHPWR Guard: {status}" +
                          (f" | max {state['max_val']:.2f} A | {state.get('source', '')}" if fresh else ''))
         self.message.configure(text="Layout preview; no sensor access or protection actions." if self.preview else
-                               "Protection is off while paused." if paused else meaning + ". " + state["last_message"])
+                               "Protection is off while paused." if paused else meaning + ". " + state["last_message"] +
+                               (" " + state["advisory"] if state.get("advisory") else ""))
         pins = {label: (value, unit) for label, value, unit in state.get("pins", [])} if fresh else {}
         model = state.get("gpu_model")
         self.model_label.configure(text=f"GPU: {state.get('gpu_name') or 'Unavailable'}"
@@ -857,12 +869,16 @@ class GuardWindow:
             self.root.destroy()
 
 
-def main():
+def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", action="store_true", help="Show UI without starting the monitoring engine")
     parser.add_argument("--ui", choices=("ttk", "tk"), help="Override saved interface style")
     parser.add_argument("--tray", action="store_true", help="Start in tray when tray support is available")
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     root = tk.Tk()
     if not args.preview and not guard.acquire_single_instance():
         root.withdraw()
@@ -877,5 +893,15 @@ def main():
     return app.exit_code
 
 
+def entry(argv):
+    internal_flags = {guard.SUPERVISOR_CHILD_FLAG, guard.NO_SUPERVISOR_FLAG}
+    args = [argument for argument in argv if argument not in internal_flags]
+    if internal_flags.intersection(argv) or {"--preview", "-h", "--help"}.intersection(args):
+        return main(args)
+    parse_args(args)
+    command = [sys.executable, str(Path(__file__).resolve()), guard.SUPERVISOR_CHILD_FLAG, *args]
+    return guard.supervise(command=command)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(entry(sys.argv[1:]))

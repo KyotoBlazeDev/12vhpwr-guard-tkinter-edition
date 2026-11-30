@@ -95,6 +95,24 @@ class RecoveryMarkerTests(unittest.TestCase):
         self.assertIn("cannot reach the GPU", result)
         mitigator._clear_marker.assert_not_called()
 
+    def test_power_limit_readback_retries_a_dropped_restore(self):
+        mitigator = gpu_mitigation.GpuMitigator(marker_path="unused-in-test")
+        nvml = mock.Mock()
+        nvml.power_limit_mw.side_effect = [250_000, 500_000]
+        mitigator._nvml = nvml
+        mitigator._handle = object()
+        mitigator._clear_marker = mock.Mock()
+        mitigator.engaged = True
+        mitigator._applied_power = True
+        mitigator._saved_power_limit_mw = 500_000
+
+        with mock.patch.object(gpu_mitigation.time, "sleep"):
+            self.assertTrue(mitigator.release())
+
+        self.assertEqual(nvml.set_power_limit_mw.call_args_list,
+                         [mock.call(mitigator._handle, 500_000)] * 2)
+        mitigator._clear_marker.assert_called_once()
+
     def test_failed_live_release_keeps_marker_for_startup_recovery(self):
         mitigator = gpu_mitigation.GpuMitigator(marker_path="unused-in-test")
         mitigator._clear_marker = mock.Mock()
@@ -206,6 +224,28 @@ class AcquisitionRecoveryTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(guard.time, 'sleep'))
                 guard.monitor_loop(stop, logging.getLogger('regression'))
                 response.evaluate.assert_called_once()
+
+
+
+
+class SupervisorTests(unittest.TestCase):
+    def test_planned_recovery_restarts_and_clean_exit_stops_supervisor(self):
+        children = [mock.Mock(), mock.Mock()]
+        children[0].wait.return_value = guard.RESTART_EXIT_CODE
+        children[1].wait.return_value = 0
+        spawn = mock.Mock(side_effect=children)
+        sleep = mock.Mock()
+        announce = mock.Mock()
+
+        result = guard.supervise(spawn=spawn, sleep=sleep, announce=announce,
+                                 command=["dashboard"], shutdown_pending=lambda: False)
+
+        self.assertEqual(0, result)
+        self.assertEqual(2, spawn.call_count)
+        self.assertEqual(str(guard.RESTART_EXIT_CODE),
+                         spawn.call_args.args[1][guard.SUPERVISOR_LAST_EXIT_ENV])
+        sleep.assert_called_once_with(guard.SUPERVISOR_PLANNED_DELAY_SEC)
+        announce.assert_called_once_with(guard.RESTART_EXIT_CODE, guard.SUPERVISOR_PLANNED_DELAY_SEC)
 
 
 if __name__ == "__main__":

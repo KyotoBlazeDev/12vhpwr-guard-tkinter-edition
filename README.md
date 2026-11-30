@@ -3,7 +3,7 @@
 
 ## Relationship to upstream
 
-12VHPWR: GTE is an independent desktop adaptation of the [original 12VHPWR Guard](https://github.com/humza-khalid/12vhpwr-guard), with credit to the [community GUI overlay](https://github.com/Lunosama/12vhpwr-guard-with-GUI). Its Windows protection engine is based on upstream v1.3.1. The original project has since released v1.4. See the [v1.4 merge](https://github.com/humza-khalid/12vhpwr-guard/pull/10) and the [retained upstream README](UPSTREAM_README.md).
+12VHPWR: GTE is an independent desktop adaptation of the [original 12VHPWR Guard](https://github.com/humza-khalid/12vhpwr-guard), with credit to the [community GUI overlay](https://github.com/Lunosama/12vhpwr-guard-with-GUI). Its Windows protection engine incorporates upstream v1.4.0 from the supplied local source. See the [v1.4 merge](https://github.com/humza-khalid/12vhpwr-guard/pull/10) and the [retained upstream README](UPSTREAM_README.md).
 
 The Linux Tk, Ttk, and optional GTK 3 dashboards share a read-only monitoring backend. The original project also documents a read-only Linux sensor probe. This edition reads the community `astral-hwmon` driver's output for its live pin display. See the [upstream Linux probe](https://github.com/humza-khalid/12vhpwr-guard#reading-the-card-on-linux-toolsastral_poc_linuxpy) and [astral-hwmon](https://github.com/ksokolowski/astral-hwmon).
 
@@ -24,7 +24,7 @@ Create development branches from the downstream `main` and send Tkinter Edition 
 
 | Feature | Tkinter Edition |
 | --- | --- |
-| Protection engine | Local upstream v1.3.1 tiered response, mitigation recovery, emergency shutdown, flight recorder and pause reminders |
+| Protection engine | Upstream v1.4.0 tiered response, per-pin advisories, sensor-path detection, supervised recovery, verified power-limit restoration and emergency shutdown |
 | Main UI | Switchable TTK / Tk Classic, scrollable dashboard, six pin gauges, model display scale and optional pin voltages |
 | Background operation | Tray icon, status color/tooltip, restore dashboard, overlay, pause/resume and Exit |
 | Startup and watchdog | Separate current-user logon task; enable/disable/remove/refresh controls and installer/uninstaller |
@@ -100,7 +100,7 @@ The task has no 72-hour time limit, runs on battery, and requests failure restar
 
 ## Settings, display and diagnostics
 
-Threshold, sustained time and response-mode changes apply live only after the configuration is saved successfully. Invalid/non-finite values are rejected; increasing trigger thresholds/times above upstream defaults retains a reduced-protection confirmation. Backend and advanced tier changes, including resetting their defaults, apply at next launch to avoid changing an active mitigation deadline. Unknown INI keys are preserved.
+Threshold, sustained time and response-mode changes apply live only after the configuration is saved successfully. Invalid/non-finite values are rejected; increasing trigger thresholds/times above upstream defaults retains a reduced-protection confirmation. Backend, tier, advisory timing and sensor-loss restart changes apply at next launch to avoid changing an active mitigation deadline. Unknown INI keys are preserved.
 
 Display settings control the optional overlay, its size and visible metrics. Availability follows the selected GPU's fresh data. Core voltage and other unsupported fields show Unavailable, without substituting inferred measurements. Pin telemetry remains separately sourced from the protection backend. The overlay can be dragged, hidden with its × control, or configured by right-clicking. Double-clicking it restores the dashboard. Hiding the dashboard to tray keeps all workers running; Exit stops them and waits for cleanup.
 
@@ -114,9 +114,9 @@ For an existing installation, close Event Viewer, right-click **repair_eventlog.
 
 Choose **Interface: TTK** for themed widgets or **Tk Classic** for classic Tk controls, including classic buttons, checkboxes, scales, option menus and canvas gauges. Switching rebuilds the interface while keeping the existing monitoring worker running. About and warnings follow the selected style. Normal runs save the choice in `ui_settings.json`; preview runs do not save changes. Launch with `Launch.bat --ui ttk` or `Launch.bat --ui tk` to override the saved choice. Native message and input dialogs retain platform styling.
 
-Windows desktop adaptation of the local `12vhpwr-guard-main` source archive, whose engine reports version 1.3.1. Copied on 2026-10-18; the source folder is preserved. See LICENSE and UPSTREAM_README.md for the original project and hardware setup.
+The Windows engine was updated from the local `12vhpwr-guard-main` source reporting v1.4.0. The retained upstream README documents the original tray app and installer. Use this edition’s [installation instructions](#run-and-install-on-windows) for the Tkinter app.
 
-Upstream: [humza-khalid/12vhpwr-guard](https://github.com/humza-khalid/12vhpwr-guard). Its current README warnings were read through GitHub on 2026-10-18 (README blob `c0028666719f498914f6e68ceea58198abaa87f5`). This warning review does not synchronize the local engine with current upstream code.
+On Windows, the launcher supervises the dashboard process and restarts it with backoff after an unexpected exit. If a previously working direct sensor is lost and no fallback connects, the default recovery delay is five minutes. Set `sensor_loss_restart_seconds` to `0` to disable this recovery. The dashboard surfaces pin advisories and sensor-path faults. When the guard restores a saved GPU power limit, it checks the driver readback and keeps the recovery marker on failure. The reported RTX 5090 subsystem revision `89FF1043` is recognized pending field verification.
 
 **Compatibility and limitations:** upstream supports ASUS ROG Astral RTX 5080/5090 hardware with per-pin sensors. On BTF cards powered through GC-HPWR, the load bypasses those sensors: near-zero readings cannot establish protection. This software provides supplementary protection with no guarantee; keep firmware, driver and PSU protections enabled. Forced shutdown can lose unsaved work. Higher thresholds or longer delays reduce protection. GPU limiting requires elevation and replaces any existing manual clock lock, which cannot be restored on release. The GUI now includes a persistent warning panel and a scrollable **Warnings & compatibility** window containing the original disclaimer and MIT license. It distinguishes the configured response from shutdown-only fallback when mitigation is unavailable.
 
